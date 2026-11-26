@@ -213,10 +213,17 @@
     const AUTH_USERS = [
       {
         u: '8c6976e5b5410415bde908bd4dee15dfb167a9c873fc4bb8a81f6f2ab448a918', // hash "admin"
-        p: 'df306c8093b247d9eeb27734cdc7987f0b45e6d0359b40b78401fc323b05aa52'  // hash "alishlah2026"
+        p: 'df306c8093b247d9eeb27734cdc7987f0b45e6d0359b40b78401fc323b05aa52', // hash "alishlah2026"
+        role: 'admin'
+      },
+      {
+        u: 'ef260e9aa3c673af240d17a2660480361a8e081d1ffeca2a5ed0e3219fc18567', // hash "dev"
+        p: '2a057642222a878bc360f52f8e1f0dfd2af93196f123269397423155a4ec4884', // hash "101010"
+        role: 'dev'  // akun khusus developer: bisa membuka menu Simulasi
       }
     ];
     const isAuthed = () => sessionStorage.getItem('rt_auth') === '1';
+    const isDev = () => isAuthed() && sessionStorage.getItem('rt_role') === 'dev';
     async function sha256(text) {
       if (!window.crypto || !crypto.subtle) throw new Error('Browser tidak mendukung enkripsi. Buka lewat https atau localhost.');
       const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
@@ -224,7 +231,8 @@
     }
     let loginFails = 0, lockUntil = 0;
 
-    const savedView = isAuthed() ? (sessionStorage.getItem('rt_last_view') || 'landing') : 'login';
+    let savedView = isAuthed() ? (sessionStorage.getItem('rt_last_view') || 'landing') : 'login';
+    if (savedView === 'sim' && !isDev()) savedView = 'landing';
     const S = { view: savedView, step: 1, rid: null, mood: null, needs: [], customDate: null };
 
     const MOODS = {
@@ -403,8 +411,8 @@
       if (!Array.isArray(h)) return out;
       h.forEach(x => {
         if (typeof x !== 'string' || !/^\d{4}-\d{2}-\d{2}\|/.test(x)) return;
-        const [d, mood, time, needs] = x.split('|');
-        out[d] = { mood, time: time || null, needs: needs ? needs.split(';') : [] };
+        const [d, mood, time, needs, sim] = x.split('|');
+        out[d] = { mood, time: time || null, needs: needs ? needs.split(';') : [], sim: sim === 'sim' };
       });
       return out;
     }
@@ -527,10 +535,12 @@
       const pass = $('#l-pass').value;
       if (!user || !pass) return showErr('Username dan password wajib diisi.');
 
+      let role = 'admin';
       try {
         const [uh, ph] = await Promise.all([sha256(user), sha256(pass)]);
-        const ok = AUTH_USERS.some(a => a.u === uh && a.p === ph);
-        if (!ok) {
+        const found = AUTH_USERS.find(a => a.u === uh && a.p === ph);
+        if (found) role = found.role || 'admin';
+        if (!found) {
           loginFails++;
           if (loginFails >= 5) { lockUntil = Date.now() + 30000; loginFails = 0; return showErr('Terlalu banyak percobaan salah. Tunggu 30 detik.'); }
           $('#l-pass').value = '';
@@ -540,6 +550,7 @@
 
       loginFails = 0;
       sessionStorage.setItem('rt_auth', '1');
+      sessionStorage.setItem('rt_role', role);
       sessionStorage.setItem('rt_last_view', 'landing');
       S.view = 'landing';
       loadData();
@@ -549,6 +560,7 @@
 
     function doLogout() {
       sessionStorage.removeItem('rt_auth');
+      sessionStorage.removeItem('rt_role');
       sessionStorage.removeItem('rt_last_view');
       S.view = 'login'; S.step = 1; S.rid = null; S.mood = null; S.needs = []; S.customDate = null;
       DB.residents = [];
@@ -886,6 +898,221 @@
     }
 
     // ==========================================
+    // 4b. SIMULASI DATA (khusus akun dev)
+    // ==========================================
+    // Entri simulasi diberi penanda "sim" di kolom ke-5:
+    //   "TANGGAL|mood|jam|kebutuhan|sim"
+    // Jadi tombol hapus hanya menghapus data simulasi, data asli tidak ikut terhapus.
+    const SIM_PRESETS = {
+      seimbang: { label: 'Seimbang', w: { happy: 4, neutral: 3, sad: 2 } },
+      senang: { label: 'Mayoritas senang', w: { happy: 7, neutral: 2, sad: 1 } },
+      sedih: { label: 'Banyak yang sedih', w: { happy: 2, neutral: 3, sad: 5 } },
+      acak: { label: 'Acak penuh', w: { happy: 1, neutral: 1, sad: 1 } }
+    };
+    const SIM_MAX_DAYS = 31;
+    S.sim = { from: todayStr(), to: todayStr(), preset: 'seimbang', fill: 100, overwrite: false, busy: false };
+
+    const rnd = n => Math.floor(Math.random() * n);
+    const shuffle = arr => { const a = arr.slice(); for (let i = a.length - 1; i > 0; i--) { const j = rnd(i + 1);[a[i], a[j]] = [a[j], a[i]]; } return a; };
+
+    function pickMood(w) {
+      let r = Math.random() * (w.happy + w.neutral + w.sad);
+      if ((r -= w.happy) < 0) return 'happy';
+      if ((r -= w.neutral) < 0) return 'neutral';
+      return 'sad';
+    }
+
+    function pickNeeds(mood) {
+      const count = mood === 'happy' ? (Math.random() < 0.25 ? 1 : 0) : mood === 'neutral' ? rnd(3) : 1 + rnd(3);
+      const out = [];
+      if (mood === 'sad' && Math.random() < 0.6) out.push('Merasa kesepian');
+      const pool = shuffle(NEEDS.map(n => n.label).filter(l => l !== 'Merasa kesepian' || mood !== 'happy'));
+      for (const l of pool) { if (out.length >= count) break; if (!out.includes(l)) out.push(l); }
+      return out;
+    }
+
+    function makeSimEntry(date, weights) {
+      const mood = pickMood(weights);
+      const time = String(7 + rnd(13)).padStart(2, '0') + ':' + String(rnd(60)).padStart(2, '0');
+      return [date, mood, time, pickNeeds(mood).join(';'), 'sim'].join('|');
+    }
+
+    function rangeDates(from, to) {
+      const out = [];
+      const d = parseDate(from), end = parseDate(to);
+      while (d <= end && out.length <= SIM_MAX_DAYS) { out.push(fmtDate(d)); d.setDate(d.getDate() + 1); }
+      return out;
+    }
+
+    function validateSimRange() {
+      const { from, to } = S.sim;
+      if (!from || !to) { toast('Isi tanggal mulai dan tanggal akhir dulu.', true); return null; }
+      if (from > to) { toast('Tanggal mulai tidak boleh setelah tanggal akhir.', true); return null; }
+      if (to > todayStr()) { toast('Tanggal tidak boleh melebihi hari ini.', true); return null; }
+      const dates = rangeDates(from, to);
+      if (dates.length > SIM_MAX_DAYS) { toast(`Maksimal ${SIM_MAX_DAYS} hari sekali jalan.`, true); return null; }
+      return dates;
+    }
+
+    const isDateRecord = x => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}\|/.test(x);
+
+    async function runSimulation() {
+      if (!isDev() || S.sim.busy) return;
+      const dates = validateSimRange(); if (!dates) return;
+      const { preset, fill, overwrite } = S.sim;
+      const weights = (SIM_PRESETS[preset] || SIM_PRESETS.seimbang).w;
+      if (!confirm(`Isi data simulasi untuk ${dates.length} hari (${dates[0]} s/d ${dates[dates.length - 1]}) ke database? Data ini akan tampil juga di akun pengasuh.`)) return;
+
+      S.sim.busy = true; render();
+      try {
+        const { data, error } = await supabaseClient.from('residents').select('id, history');
+        if (error) throw error;
+        if (!data || !data.length) { toast('Belum ada data lansia. Tambahkan dulu di menu Kelola.', true); return; }
+
+        let written = 0, skipped = 0;
+        const jobs = [];
+        data.forEach(row => {
+          let hist = Array.isArray(row.history) ? row.history.slice() : [];
+          const recs = parseRecords(hist);
+          let changed = false;
+          dates.forEach(d => {
+            const ex = recs[d];
+            if (ex && !ex.sim && !overwrite) { skipped++; return; }  // lindungi data asli
+            if (Math.random() * 100 >= fill) return;                  // sengaja dikosongkan
+            hist = hist.filter(x => !(isDateRecord(x) && x.slice(0, 10) === d));
+            hist.push(makeSimEntry(d, weights));
+            written++; changed = true;
+          });
+          if (changed) jobs.push(supabaseClient.from('residents').update({ history: hist }).eq('id', row.id));
+        });
+
+        const results = await Promise.all(jobs);
+        const failed = results.find(r => r.error);
+        if (failed) throw failed.error;
+        toast(`Simulasi selesai: ${written} data terisi${skipped ? `, ${skipped} data asli dilewati` : ''}.`);
+      } catch (err) {
+        console.error(err); toast('Simulasi gagal. Cek koneksi / pengaturan database.', true);
+      } finally {
+        S.sim.busy = false;
+        loadData(true);
+      }
+    }
+
+    async function clearSimulation(all) {
+      if (!isDev() || S.sim.busy) return;
+      let dates = null;
+      if (!all) { dates = validateSimRange(); if (!dates) return; }
+      if (!confirm(all ? 'Hapus SEMUA data simulasi? Data asli tidak ikut terhapus.' : `Hapus data simulasi tanggal ${dates[0]} s/d ${dates[dates.length - 1]}? Data asli tidak ikut terhapus.`)) return;
+
+      S.sim.busy = true; render();
+      try {
+        const { data, error } = await supabaseClient.from('residents').select('id, history');
+        if (error) throw error;
+        let removed = 0;
+        const jobs = [];
+        (data || []).forEach(row => {
+          const hist = Array.isArray(row.history) ? row.history : [];
+          const next = hist.filter(x => {
+            if (!isDateRecord(x)) return true;
+            const p = x.split('|');
+            const isSim = p[4] === 'sim';
+            if (isSim && (all || dates.includes(p[0]))) { removed++; return false; }
+            return true;
+          });
+          if (next.length !== hist.length) jobs.push(supabaseClient.from('residents').update({ history: next }).eq('id', row.id));
+        });
+        const results = await Promise.all(jobs);
+        const failed = results.find(r => r.error);
+        if (failed) throw failed.error;
+        toast(`${removed} data simulasi dihapus.`);
+      } catch (err) {
+        console.error(err); toast('Gagal menghapus data simulasi.', true);
+      } finally {
+        S.sim.busy = false;
+        loadData(true);
+      }
+    }
+
+    function viewSim() {
+      const sm = S.sim;
+      const n = DB.residents.length;
+      const days = (sm.from && sm.to && sm.from <= sm.to) ? rangeDates(sm.from, sm.to).length : 0;
+      const est = Math.round(n * days * sm.fill / 100);
+      const field = 'w-full border border-slate-200 dark:border-slate-700 focus:border-brand-500 dark:focus:border-brand-400 rounded-xl p-4 text-lg outline-none transition-colors bg-slate-50 dark:bg-slate-900 dark:text-white focus:bg-white';
+      return `
+  <div class="p-5 md:p-10 max-w-3xl mx-auto space-y-8 rise">
+    <header>
+      <h1 class="text-3xl md:text-4xl font-extrabold text-slate-800 dark:text-white flex items-center gap-3">${icon('flask-conical', 'w-8 h-8')} Simulasi Data</h1>
+      <p class="text-lg text-slate-500 dark:text-slate-400 mt-2">Isi data check-in otomatis untuk tanggal yang Anda pilih. Menu ini hanya muncul untuk akun dev.</p>
+    </header>
+
+    <div class="rounded-2xl border border-amber-400 bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-400 p-4 font-medium flex gap-3">
+      ${icon('triangle-alert', 'w-6 h-6 shrink-0')}
+      <p>Data simulasi disimpan ke database yang sama dengan data asli, jadi ikut tampil di Pantauan pengasuh. Setiap data simulasi diberi tanda, sehingga bisa dihapus tanpa menyentuh data asli.</p>
+    </div>
+
+    <section class="bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 rounded-3xl p-6 md:p-8 shadow-sm space-y-5">
+      <h2 class="text-2xl font-bold text-slate-800 dark:text-white flex items-center gap-2">${icon('calendar-range', 'w-6 h-6')} Pengaturan</h2>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div>
+          <label class="block text-slate-600 dark:text-slate-400 font-bold mb-2">Dari tanggal</label>
+          <input type="date" value="${sm.from}" max="${todayStr()}" onchange="S.sim.from=this.value;render()" class="${field}">
+        </div>
+        <div>
+          <label class="block text-slate-600 dark:text-slate-400 font-bold mb-2">Sampai tanggal</label>
+          <input type="date" value="${sm.to}" max="${todayStr()}" onchange="S.sim.to=this.value;render()" class="${field}">
+        </div>
+      </div>
+
+      <div class="flex flex-wrap gap-2">
+        ${[[1, 'Hari ini'], [7, '7 hari terakhir'], [14, '14 hari terakhir'], [30, '30 hari terakhir']].map(([d, l]) => `
+        <button data-a="simrange" data-v="${d}" class="btn px-4 py-2 rounded-xl font-bold text-sm bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700">${l}</button>`).join('')}
+      </div>
+
+      <div>
+        <label class="block text-slate-600 dark:text-slate-400 font-bold mb-2">Pola perasaan</label>
+        <select onchange="S.sim.preset=this.value" class="${field}">
+          ${Object.entries(SIM_PRESETS).map(([k, p]) => `<option value="${k}" ${sm.preset === k ? 'selected' : ''}>${p.label}</option>`).join('')}
+        </select>
+      </div>
+
+      <div>
+        <label class="block text-slate-600 dark:text-slate-400 font-bold mb-2">Lansia yang mengisi</label>
+        <select onchange="S.sim.fill=+this.value;render()" class="${field}">
+          ${[100, 85, 60].map(p => `<option value="${p}" ${sm.fill === p ? 'selected' : ''}>${p === 100 ? 'Semua lansia (100%)' : 'Sekitar ' + p + '% (sisanya belum mengisi)'}</option>`).join('')}
+        </select>
+      </div>
+
+      <label class="flex items-start gap-3 text-slate-700 dark:text-slate-300 font-medium cursor-pointer">
+        <input type="checkbox" ${sm.overwrite ? 'checked' : ''} onchange="S.sim.overwrite=this.checked" class="mt-1 w-5 h-5 accent-[#2f483c]">
+        <span>Timpa juga data asli yang sudah ada di tanggal tersebut <span class="block text-sm text-slate-500 dark:text-slate-400">Jika tidak dicentang, data asli dilewati dan tidak diubah.</span></span>
+      </label>
+
+      <div class="rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 text-slate-600 dark:text-slate-300 font-medium">
+        ${days ? `Perkiraan: <b>${est}</b> data (${n} lansia × ${days} hari)${days > SIM_MAX_DAYS ? ' — melebihi batas ' + SIM_MAX_DAYS + ' hari' : ''}.` : 'Pilih rentang tanggal yang valid.'}
+      </div>
+
+      <button data-a="simrun" ${sm.busy ? 'disabled' : ''} class="btn w-full bg-brand-700 hover:bg-brand-800 disabled:opacity-60 text-white py-4 rounded-xl font-bold text-xl shadow-md flex items-center justify-center gap-2">
+        ${sm.busy ? 'Memproses…' : icon('wand-sparkles', 'w-6 h-6') + ' Isi Data Otomatis'}
+      </button>
+      <button data-a="simview" class="btn w-full bg-white dark:bg-[#0f172a] border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 py-3 rounded-xl font-bold flex items-center justify-center gap-2">
+        ${icon('clipboard-list', 'w-5 h-5')} Lihat hasilnya di Pantauan
+      </button>
+    </section>
+
+    <section class="bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 rounded-3xl p-6 md:p-8 shadow-sm space-y-4">
+      <h2 class="text-xl font-bold text-slate-800 dark:text-white flex items-center gap-2">${icon('eraser', 'w-6 h-6')} Bersihkan Data Simulasi</h2>
+      <p class="text-slate-500 dark:text-slate-400">Hanya data yang bertanda simulasi yang dihapus.</p>
+      <div class="flex flex-col sm:flex-row gap-3">
+        <button data-a="simclear" ${sm.busy ? 'disabled' : ''} class="btn flex-1 py-3 rounded-xl font-bold text-red-600 dark:text-red-400 border border-red-300 dark:border-red-900/60 hover:bg-red-50 dark:hover:bg-red-900/20 disabled:opacity-60">Hapus pada rentang tanggal ini</button>
+        <button data-a="simclearall" ${sm.busy ? 'disabled' : ''} class="btn flex-1 py-3 rounded-xl font-bold text-white bg-red-600 hover:bg-red-700 disabled:opacity-60">Hapus semua data simulasi</button>
+      </div>
+    </section>
+  </div>`;
+    }
+
+    // ==========================================
     // 5. RENDER & EVENT LISTENER
     // ==========================================
     function renderNav() {
@@ -921,6 +1148,7 @@
           ${item('home', 'house', 'Beranda')}
           ${item('watch', 'clipboard-list', 'Pantauan')}
           ${item('manage', 'users', 'Kelola')}
+          ${isDev() ? item('sim', 'flask-conical', 'Simulasi') : ''}
           <button data-a="logout" class="flex-1 md:flex-none flex flex-col md:flex-row items-center justify-center md:justify-start gap-1 md:gap-4 h-full md:h-auto py-2 md:py-4 md:px-6 md:rounded-2xl transition-all text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 font-semibold md:mt-4">
             ${icon('log-out', 'w-5 h-5 md:w-6 md:h-6')}
             <span class="text-[11px] md:text-lg">Keluar</span>
@@ -928,11 +1156,13 @@
         </div>`;
     }
 
-    const VIEWS = { login: viewLogin, landing: viewLanding, home: viewHome, checkin: viewCheckin, watch: viewWatch, manage: viewManage };
+    const VIEWS = { login: viewLogin, landing: viewLanding, home: viewHome, checkin: viewCheckin, watch: viewWatch, manage: viewManage, sim: viewSim };
 
     function render() {
       // Penjaga: belum login = selalu diarahkan ke halaman login
       if (!isAuthed()) S.view = 'login';
+      // Menu Simulasi hanya untuk akun dev
+      if (S.view === 'sim' && !isDev()) S.view = 'landing';
       $('#view').innerHTML = VIEWS[S.view]();
       renderNav();
       updateThemeIcon();
@@ -957,7 +1187,21 @@
       if (a === 'today') { S.customDate = null; return loadData(true); }
 
       switch (a) {
+        case 'simrun': return runSimulation();
+        case 'simclear': return clearSimulation(false);
+        case 'simclearall': return clearSimulation(true);
+        case 'simrange': {
+          const d = new Date(); d.setDate(d.getDate() - (+v - 1));
+          S.sim.from = fmtDate(d); S.sim.to = todayStr(); return render();
+        }
+        case 'simview': {
+          if (!S.sim.to) return;
+          S.customDate = (S.sim.to === todayStr()) ? null : S.sim.to;
+          S.view = 'watch'; sessionStorage.setItem('rt_last_view', 'watch');
+          render(); window.scrollTo(0, 0); $('#app').scrollTo(0, 0); return loadData(true);
+        }
         case 'nav':
+          if (v === 'sim' && !isDev()) return;
           S.view = v; sessionStorage.setItem('rt_last_view', v);
           render(); window.scrollTo(0, 0); $('#app').scrollTo(0, 0); loadData(); break;
         case 'start':

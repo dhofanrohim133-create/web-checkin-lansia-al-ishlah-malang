@@ -580,12 +580,14 @@
       <div class="flex flex-col items-center text-center mb-8">
         <div class="flex items-center gap-4 mb-5">
           ${logoImg('w-20 h-20 md:w-24 md:h-24 rounded-full object-cover shadow-sm')}
-          <div class="bg-brand-50 dark:bg-brand-900/50 w-20 h-20 md:w-24 md:h-24 rounded-full flex items-center justify-center">
-            ${icon('leaf', 'w-10 h-10 md:w-12 md:h-12 text-brand-700 dark:text-brand-300 fill-current')}
+          <div class="w-px h-14 md:h-16 bg-slate-300 dark:bg-slate-600"></div>
+          <div class="text-left leading-tight uppercase tracking-[0.15em] text-sm md:text-base font-bold">
+            <p class="text-slate-500 dark:text-slate-400">Pondok Lansia</p>
+            <p class="text-slate-800 dark:text-slate-100 mt-1">Al Ishlah</p>
           </div>
         </div>
         <h1 class="text-3xl md:text-4xl font-extrabold text-brand-800 dark:text-white leading-tight">Ruang Terhubung</h1>
-        <p class="text-slate-500 dark:text-slate-400 mt-2 text-lg">Panti Lansia Al Ishlah, Kota Malang</p>
+        <p class="text-slate-500 dark:text-slate-400 mt-2 text-lg">Pondok Lansia Al Ishlah, Kota Malang</p>
       </div>
 
       <div class="bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 rounded-3xl p-6 md:p-8 shadow-sm space-y-5">
@@ -639,13 +641,10 @@
     <!-- Header -->
     <header class="shrink-0 h-20 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center gap-4 px-5 md:px-6 pr-20">
       ${logoImg("w-11 h-11 md:w-12 md:h-12 rounded-full object-cover shrink-0")}
-      <div class="w-12 h-12 shrink-0 rounded-full bg-brand-50 dark:bg-brand-900/50 flex items-center justify-center">
-        ${icon('leaf', 'w-6 h-6 text-brand-700 dark:text-brand-300 fill-current')}
-      </div>
-      <div class="hidden sm:block w-px h-9 bg-slate-200 dark:bg-slate-700"></div>
+      <div class="w-px h-9 bg-slate-300 dark:bg-slate-600 shrink-0"></div>
       <div class="leading-tight uppercase tracking-[0.15em] text-[11px] md:text-xs font-bold">
         <p class="text-slate-500 dark:text-slate-400">Pondok Lansia</p>
-        <p class="text-slate-800 dark:text-slate-100 mt-1">Al-Ishlah</p>
+        <p class="text-slate-800 dark:text-slate-100 mt-1">Al Ishlah</p>
       </div>
     </header>
 
@@ -1148,7 +1147,10 @@
 
       const brandHeader = `
         <div class="hidden md:flex flex-col items-center justify-center gap-3 px-6 pb-6 pt-10 border-b border-slate-100 dark:border-slate-800 text-brand-800 dark:text-white w-full mb-4">
-          <div class="bg-brand-50 dark:bg-brand-900/50 p-3 rounded-2xl">${icon('leaf', 'w-10 h-10 fill-current text-brand-700 dark:text-brand-300')}</div>
+          <div class="text-center leading-tight uppercase tracking-[0.15em] text-xs font-bold">
+            <p class="text-slate-500 dark:text-slate-400">Pondok Lansia</p>
+            <p class="text-slate-800 dark:text-slate-100 mt-1">Al Ishlah</p>
+          </div>
           <span class="text-2xl font-bold text-center leading-tight">Ruang<br>Terhubung</span>
         </div>`;
 

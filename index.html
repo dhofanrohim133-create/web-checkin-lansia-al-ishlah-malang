@@ -233,7 +233,9 @@
 
     let savedView = isAuthed() ? (sessionStorage.getItem('rt_last_view') || 'landing') : 'login';
     if (savedView === 'sim' && !isDev()) savedView = 'landing';
-    const S = { view: savedView, step: 1, rid: null, mood: null, needs: [], customDate: null };
+    const S = { view: savedView, step: 1, rid: null, mood: null, needs: [], other: '', customDate: null };
+    const esc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const cleanOther = t => String(t || '').replace(/[|;\r\n]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 150);
 
     const MOODS = {
       1: { icon: 'frown', label: 'Sedih', color: '#ef4444' },
@@ -247,7 +249,7 @@
       { id: 'ibadah', icon: 'heart', label: 'Beribadah' },
       { id: 'jalan', icon: 'footprints', label: 'Jalan-jalan' },
       { id: 'kegiatan', icon: 'palette', label: 'Ikut kegiatan' },
-      { id: 'sepi', icon: 'user-minus', label: 'Merasa kesepian' }
+      { id: 'istirahat', icon: 'bed', label: 'Ingin istirahat' }
     ];
 
     const $ = s => document.querySelector(s);
@@ -342,7 +344,7 @@
                   ${r.needs && r.needs.length > 0 ? `
                     <p class="text-sm font-bold text-slate-400 uppercase tracking-wider mb-2 flex items-center gap-2">${icon('list', 'w-4 h-4')} Yang Dibutuhkan:</p>
                     <ul class="space-y-2">
-                      ${r.needs.map(n => `<li class="flex items-center gap-2 text-slate-700 dark:text-slate-300 font-medium"><div class="w-1.5 h-1.5 rounded-full bg-brand-500"></div>${n}</li>`).join('')}
+                      ${r.needs.map(n => `<li class="flex items-center gap-2 text-slate-700 dark:text-slate-300 font-medium"><div class="w-1.5 h-1.5 rounded-full bg-brand-500 shrink-0"></div>${esc(n)}</li>`).join('')}
                     </ul>
                   ` : `
                     <p class="text-slate-500 dark:text-slate-400 italic">Tidak ada kebutuhan khusus yang diminta hari ini.</p>
@@ -452,7 +454,10 @@
       const timeStr = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
       const moodName = S.mood === 1 ? 'sad' : S.mood === 2 ? 'neutral' : 'happy';
       const date = curDate();
-      const entry = [date, moodName, timeStr, S.needs.join(';')].join('|');
+      const otherTxt = cleanOther(S.other);
+      const allNeeds = S.needs.slice();
+      if (otherTxt) allNeeds.push('Lainnya: ' + otherTxt);
+      const entry = [date, moodName, timeStr, allNeeds.join(';')].join('|');
 
       // Ambil data terbaru dulu supaya tidak menimpa data lain
       const { data: row, error: e1 } = await supabaseClient.from('residents').select('history').eq('id', S.rid).single();
@@ -562,7 +567,7 @@
       sessionStorage.removeItem('rt_auth');
       sessionStorage.removeItem('rt_role');
       sessionStorage.removeItem('rt_last_view');
-      S.view = 'login'; S.step = 1; S.rid = null; S.mood = null; S.needs = []; S.customDate = null;
+      S.view = 'login'; S.step = 1; S.rid = null; S.mood = null; S.needs = []; S.other = ''; S.customDate = null;
       DB.residents = [];
       closeDetail();
       render();
@@ -744,6 +749,11 @@
         </button>`;
       }).join('')}
       </div>
+      <div class="mt-5">
+        <label for="need-other" class="block text-lg md:text-xl font-bold text-slate-700 dark:text-slate-200 mb-2">Lainnya (tulis sendiri)</label>
+        <textarea id="need-other" rows="3" maxlength="150" oninput="S.other=this.value" placeholder="Tulis kebutuhan lain di sini, jika ada..."
+          class="w-full border border-slate-200 dark:border-slate-700 focus:border-brand-500 dark:focus:border-brand-400 rounded-2xl p-4 text-lg outline-none transition-colors bg-white dark:bg-[#0f172a] dark:text-white shadow-sm">${esc(S.other)}</textarea>
+      </div>
       <button data-a="finish" class="btn mt-10 w-full md:max-w-md mx-auto block min-h-[72px] rounded-2xl bg-brand-700 hover:bg-brand-800 text-white text-2xl font-bold shadow-lg">Kirim Laporan</button>
     </div>`;
 
@@ -792,7 +802,7 @@
             <span class="drop-shadow-sm" style="color:${m.color}">${icon(m.icon, 'w-12 h-12 md:w-14 md:h-14')}</span>
           </div>
           <p class="text-xl font-bold" style="color:${m.color}">${m.label}</p>
-          ${r.needs && r.needs.length ? `<ul class="mt-4 space-y-3 flex-1">${r.needs.map(n => `<li class="text-lg text-slate-700 dark:text-slate-300 flex items-start gap-2"><span class="mt-1 text-slate-400">▪</span> <span>${n}</span></li>`).join('')}</ul>` : ''}
+          ${r.needs && r.needs.length ? `<ul class="mt-4 space-y-3 flex-1">${r.needs.map(n => `<li class="text-lg text-slate-700 dark:text-slate-300 flex items-start gap-2"><span class="mt-1 text-slate-400">▪</span> <span class="break-words min-w-0">${esc(n)}</span></li>`).join('')}</ul>` : ''}
         </div>`;
       }).join('')}</div>`
           : `<div class="bg-white dark:bg-[#0f172a] text-brand-800 dark:text-emerald-400 border border-slate-200 dark:border-emerald-900/50 rounded-2xl p-6 text-xl font-bold shadow-sm flex items-center gap-3">${icon('check-circle', 'w-8 h-8')} Semua lansia dalam keadaan baik hari ini.</div>`}
@@ -925,8 +935,8 @@
     function pickNeeds(mood) {
       const count = mood === 'happy' ? (Math.random() < 0.25 ? 1 : 0) : mood === 'neutral' ? rnd(3) : 1 + rnd(3);
       const out = [];
-      if (mood === 'sad' && Math.random() < 0.6) out.push('Merasa kesepian');
-      const pool = shuffle(NEEDS.map(n => n.label).filter(l => l !== 'Merasa kesepian' || mood !== 'happy'));
+      if (mood === 'sad' && Math.random() < 0.6) out.push('Ditemani ngobrol');
+      const pool = shuffle(NEEDS.map(n => n.label));
       for (const l of pool) { if (out.length >= count) break; if (!out.includes(l)) out.push(l); }
       return out;
     }
@@ -1206,7 +1216,7 @@
           render(); window.scrollTo(0, 0); $('#app').scrollTo(0, 0); loadData(); break;
         case 'start':
           S.view = 'checkin'; sessionStorage.setItem('rt_last_view', 'checkin');
-          S.step = 1; S.rid = id; S.mood = null; S.needs = [];
+          S.step = 1; S.rid = id; S.mood = null; S.needs = []; S.other = '';
           render(); window.scrollTo(0, 0); $('#app').scrollTo(0, 0); break;
         case 'back': // Perbaikan tombol back
           S.step = 1; render(); window.scrollTo(0, 0); $('#app').scrollTo(0, 0); break;

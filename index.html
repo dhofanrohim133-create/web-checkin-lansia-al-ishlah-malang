@@ -247,7 +247,7 @@
       { id: 'ibadah', icon: 'heart', label: 'Beribadah' },
       { id: 'jalan', icon: 'footprints', label: 'Jalan-jalan' },
       { id: 'kegiatan', icon: 'palette', label: 'Ikut kegiatan' },
-      { id: 'sepi', icon: 'user-minus', label: 'Merasa kesepian' }
+      { id: 'sepi', icon: 'bed', label: 'Ingin istirahat' }
     ];
 
     const $ = s => document.querySelector(s);
@@ -412,7 +412,8 @@
       h.forEach(x => {
         if (typeof x !== 'string' || !/^\d{4}-\d{2}-\d{2}\|/.test(x)) return;
         const [d, mood, time, needs, sim] = x.split('|');
-        out[d] = { mood, time: time || null, needs: needs ? needs.split(';') : [], sim: sim === 'sim' };
+        // data lama yang tersimpan dengan label "Merasa kesepian" ditampilkan sebagai "Ingin istirahat"
+        out[d] = { mood, time: time || null, needs: needs ? needs.split(';').map(n => n === 'Merasa kesepian' ? 'Ingin istirahat' : n) : [], sim: sim === 'sim' };
       });
       return out;
     }
@@ -909,7 +910,7 @@
       sedih: { label: 'Banyak yang sedih', w: { happy: 2, neutral: 3, sad: 5 } },
       acak: { label: 'Acak penuh', w: { happy: 1, neutral: 1, sad: 1 } }
     };
-    const SIM_MAX_DAYS = 31;
+    const SIM_MAX_DAYS = 120; // sama dengan batas simpan data (120 hari)
     S.sim = { from: todayStr(), to: todayStr(), preset: 'seimbang', fill: 100, overwrite: false, busy: false };
 
     const rnd = n => Math.floor(Math.random() * n);
@@ -925,8 +926,8 @@
     function pickNeeds(mood) {
       const count = mood === 'happy' ? (Math.random() < 0.25 ? 1 : 0) : mood === 'neutral' ? rnd(3) : 1 + rnd(3);
       const out = [];
-      if (mood === 'sad' && Math.random() < 0.6) out.push('Merasa kesepian');
-      const pool = shuffle(NEEDS.map(n => n.label).filter(l => l !== 'Merasa kesepian' || mood !== 'happy'));
+      if (mood === 'sad' && Math.random() < 0.6) out.push('Ingin istirahat');
+      const pool = shuffle(NEEDS.map(n => n.label));
       for (const l of pool) { if (out.length >= count) break; if (!out.includes(l)) out.push(l); }
       return out;
     }
@@ -1201,7 +1202,7 @@
       </div>
 
       <div class="flex flex-wrap gap-2">
-        ${[[1, 'Hari ini'], [7, '7 hari terakhir'], [14, '14 hari terakhir'], [30, '30 hari terakhir']].map(([d, l]) => `
+        ${[[1, 'Hari ini'], [7, '7 hari terakhir'], [30, '30 hari terakhir'], [60, '60 hari terakhir'], [120, '120 hari terakhir']].map(([d, l]) => `
         <button data-a="simrange" data-v="${d}" class="btn px-4 py-2 rounded-xl font-bold text-sm bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700">${l}</button>`).join('')}
       </div>
 
